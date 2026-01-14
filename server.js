@@ -1,15 +1,17 @@
-// ESPN API Proxy Server
+// Sports Betting Arbitrage Finder
 const express = require('express');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const axios = require('axios');
 const NodeCache = require('node-cache');
 const path = require('path');
+const scanner = require('./scanner');
+const mockData = require('./mockData');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-// Cache for 5 minutes to reduce ESPN API calls
+// Cache for 5 minutes to reduce API calls
 const cache = new NodeCache({ stdTTL: 300 });
 
 // Enable CORS for all routes
@@ -160,10 +162,97 @@ function generateFallbackStats(playerId) {
     return stats;
 }
 
+// Arbitrage API Endpoints
+
+// Get all arbitrage opportunities
+app.get('/api/arbitrage/opportunities', (req, res) => {
+    try {
+        const minProfit = parseFloat(req.query.minProfit) || 0;
+        const cacheKey = `arbitrage-opportunities-${minProfit}`;
+
+        const cachedData = cache.get(cacheKey);
+        if (cachedData) {
+            return res.json(cachedData);
+        }
+
+        const opportunities = scanner.scanAllGames(minProfit);
+        cache.set(cacheKey, opportunities);
+
+        res.json(opportunities);
+    } catch (error) {
+        console.error('Error fetching arbitrage opportunities:', error.message);
+        res.status(500).json({ error: 'Failed to fetch arbitrage opportunities' });
+    }
+});
+
+// Get arbitrage statistics
+app.get('/api/arbitrage/stats', (req, res) => {
+    try {
+        const cacheKey = 'arbitrage-stats';
+
+        const cachedData = cache.get(cacheKey);
+        if (cachedData) {
+            return res.json(cachedData);
+        }
+
+        const stats = scanner.getArbitrageStats();
+        cache.set(cacheKey, stats);
+
+        res.json(stats);
+    } catch (error) {
+        console.error('Error fetching arbitrage stats:', error.message);
+        res.status(500).json({ error: 'Failed to fetch arbitrage stats' });
+    }
+});
+
+// Get all games with odds
+app.get('/api/games', (req, res) => {
+    try {
+        const cacheKey = 'all-games';
+
+        const cachedData = cache.get(cacheKey);
+        if (cachedData) {
+            return res.json(cachedData);
+        }
+
+        const games = mockData.getAllGames();
+        cache.set(cacheKey, games);
+
+        res.json(games);
+    } catch (error) {
+        console.error('Error fetching games:', error.message);
+        res.status(500).json({ error: 'Failed to fetch games' });
+    }
+});
+
+// Get odds for a specific game
+app.get('/api/games/:gameId/odds', (req, res) => {
+    try {
+        const { gameId } = req.params;
+        const cacheKey = `game-odds-${gameId}`;
+
+        const cachedData = cache.get(cacheKey);
+        if (cachedData) {
+            return res.json(cachedData);
+        }
+
+        const odds = mockData.getAllOddsForGame(gameId);
+        if (!odds || Object.values(odds).every(v => v === null)) {
+            return res.status(404).json({ error: 'Game not found' });
+        }
+
+        cache.set(cacheKey, odds);
+        res.json(odds);
+    } catch (error) {
+        console.error('Error fetching game odds:', error.message);
+        res.status(500).json({ error: 'Failed to fetch game odds' });
+    }
+});
+
 // Health check
 app.get('/api/health', (req, res) => {
-    res.json({ 
-        status: 'healthy', 
+    res.json({
+        status: 'healthy',
         timestamp: new Date().toISOString(),
         cache: { keys: cache.keys().length }
     });
